@@ -108,22 +108,13 @@ pub fn bench_text_system() -> std::sync::Arc<dyn gpui::PlatformTextSystem> {
 #[cfg(any(feature = "bench-support", feature = "test-support"))]
 pub fn current_headless_renderer() -> anyhow::Result<Option<Box<dyn gpui::PlatformHeadlessRenderer>>>
 {
-    #[cfg(target_os = "macos")]
-    {
-        Ok(Some(Box::new(
+    cfg_select! {
+        target_os = "macos" => Ok(Some(Box::new(
             gpui_macos::metal_renderer::MetalHeadlessRenderer::new()?,
-        )))
-    }
-
-    #[cfg(target_os = "linux")]
-    {
-        gpui_wgpu::WgpuHeadlessRenderer::new()
-            .map(|renderer| Some(Box::new(renderer) as Box<dyn gpui::PlatformHeadlessRenderer>))
-    }
-
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    {
-        Ok(None)
+        ))),
+        target_os = "linux" => Ok(Some(Box::new(gpui_wgpu::WgpuHeadlessRenderer::new()?))),
+        target_os = "windows" => Ok(Some(Box::new(gpui_windows::D3D11HeadlessRenderer::new()?))),
+        _ => Ok(None),
     }
 }
 
