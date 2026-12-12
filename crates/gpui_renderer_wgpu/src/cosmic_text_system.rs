@@ -783,8 +783,8 @@ impl CosmicTextSystemState {
                 Ok((bitmap_size, image.data))
             }
             swash::scale::image::Content::Mask => {
-                if params.subpixel_rendering {
-                    // We must always return RGBA data when subpixel rendering is requested.
+                if params.subpixel_rendering || params.is_emoji {
+                    // Subpixel and polychrome (emoji) atlas tiles are 4-bpp BGRA.
                     let expanded = image.data.iter().flat_map(|&a| [a, a, a, a]).collect();
                     Ok((bitmap_size, expanded))
                 } else {
@@ -1555,6 +1555,51 @@ mod tests {
             Cow::Borrowed(include_bytes!("../../../assets/fonts/lilex/Lilex-Bold.ttf")),
         ])?;
         assert_eq!(text_system.all_font_names(), ["IBM Plex Sans", "Lilex"]);
+        Ok(())
+    }
+
+    #[test]
+    fn monochrome_fallback_for_emoji_expands_mask_to_bgra() -> Result<()> {
+        let text_system = CosmicTextSystem::new_without_system_fonts("Lilex");
+        text_system.add_fonts(vec![Cow::Borrowed(LILEX)])?;
+        let font_id = text_system.font_id(&gpui::font("Lilex"))?;
+        let glyph_id = text_system
+            .glyph_for_char(font_id, 'A')
+            .context("Lilex has 'A'")?;
+
+        let emoji_params = RenderGlyphParams {
+            font_id,
+            glyph_id,
+            font_size: gpui::px(24.0),
+            subpixel_variant: Default::default(),
+            scale_factor: 1.0,
+            is_emoji: true,
+            subpixel_rendering: false,
+            dilation: 0,
+        };
+        let emoji_bounds = text_system.glyph_raster_bounds(&emoji_params)?;
+        let (size, emoji_bytes) = text_system.rasterize_glyph(&emoji_params, emoji_bounds)?;
+        assert_eq!(size, emoji_bounds.size);
+        let pixel_count = (size.width.0 as usize) * (size.height.0 as usize);
+        assert_eq!(emoji_bytes.len(), pixel_count * 4);
+        assert!(
+            emoji_bytes
+                .chunks_exact(4)
+                .all(|px| px[0] == px[3] && px[1] == px[3] && px[2] == px[3])
+        );
+        assert!(emoji_bytes.iter().any(|&b| b > 0));
+
+        let mono_params = RenderGlyphParams {
+            is_emoji: false,
+            ..emoji_params
+        };
+        let mono_bounds = text_system.glyph_raster_bounds(&mono_params)?;
+        let (_, mono_bytes) = text_system.rasterize_glyph(&mono_params, mono_bounds)?;
+        assert_eq!(
+            mono_bytes.len(),
+            (mono_bounds.size.width.0 as usize) * (mono_bounds.size.height.0 as usize)
+        );
+
         Ok(())
     }
 
